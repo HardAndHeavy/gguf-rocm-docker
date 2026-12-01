@@ -5,9 +5,29 @@
 Это проверенная конфигурация конкретной машины, не универсальный рецепт для любых GPU.
 Поддерживаются и модели целиком в VRAM, и offload в RAM.
 
-## Рабочий фокус
+## Версии по умолчанию
 
-| Назначение | Стек | Статус |
+<!-- versions:begin -->
+| Компонент | Версия |
+|---|---|
+| gguf-rocm-docker | 3.1.0 |
+| Colibri (HIP и Vulkan) | v2.2.0 (`e479104a`) |
+| База Colibri HIP | `hardandheavy/llama-rocm:3.1.0` |
+| llama.cpp API | `ghcr.io/ggml-org/llama.cpp:server-rocm-b12888` |
+| Strata (RDNA4) | `ghcr.io/niko1221/strata:0.2.22-rocm-gfx120x` |
+| Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.5` |
+| База Colibri Vulkan | `debian:trixie-slim` |
+| Dockerfile frontend | `docker/dockerfile:1.29.0` |
+<!-- versions:end -->
+
+Образы закреплены по digest, Colibri — по Git commit. Чтобы обновить закреплённые версии,
+измените `versions.json` и выполните `make versions && make check`. При обновлении Strata
+сверьте `docker/strata-entrypoint.sh` с одноимённым скриптом нового upstream-релиза.
+История изменений — в [CHANGELOG](CHANGELOG.md).
+
+## Рабочие профили и предыдущие замеры
+
+| Назначение | Стек | Что проверялось до 3.1.0 |
 |---|---|---|
 | Основная работа, agent/coder | **Qwen3.6-35B-A3B UD-Q4_K_XL + Strata 0.2.9 batch MTP** | 154,14 tok/s decode; agent/coder smoke 3/3 |
 | Сложные задачи | **Qwen3.8 Flash-Next IQ2_XS + Strata MTP** | Рабочий тяжёлый профиль; превосходство на сложных задачах отдельно не доказано |
@@ -24,7 +44,7 @@
 - рабочий amdgpu, `/dev/kfd` и `/dev/dri`; ROCm runtime внутри образов;
 - Qwen3.6 GGUF — 21,28 GiB; Flash-Next — около 63,3 GiB и значительный host RAM;
 - CPU этой машины — Ryzen 7 3700X, RAM — 60 GiB + swap;
-- Colibri собирается поверх локального `llama-rocm:3.0.2` (образ должен быть доступен).
+- Для Colibri HIP `make build-colibri` использует опубликованный `hardandheavy/llama-rocm:3.1.0` с ROCm 10.2.0; сборка соседнего проекта не обязательна.
 
 ```bash
 cp -n .env.example .env
@@ -34,6 +54,8 @@ cp -n .env.example .env
 **Существующий `.env` не заменяется.** Старые defaults могут указывать Flint/Flash-Next:
 для воспроизводимости ниже заданы явные параметры. Меняем стек только после остановки
 предыдущего: у всех общий порт 8080 и Docker project `gguf-rocm`.
+При обновлении проверьте, не зафиксированы ли старые образы в `.env`, и сохраните резервную
+копию `data/open-webui` и `data/strata`: новые версии могут обновить формат данных.
 
 ## Быстрый старт: основной стек
 
@@ -67,7 +89,7 @@ PRESET=flash-next-work make run-strata-api
 ## Qwen3.6-35B-A3B: один GGUF для трёх backend
 
 Для сопоставимой матрицы используется MTP-aware UD-Q4_K_XL из отдельного репозитория Unsloth.
-Файл занимает 21,28 GiB, поддерживается preset Strata 0.2.9 и оставляет запас под context/runtime
+Файл занимает 21,28 GiB, используется preset Strata `ud-q4_k_xl` и оставляет запас под context/runtime
 на 32-GiB R9700. Revision и официальный LFS SHA-256 закреплены:
 
 ```bash
@@ -78,7 +100,7 @@ make verify-model-qwen36
 Одинаковый файл выбирается так (backends запускаются по очереди):
 
 ```bash
-# llama.cpp b12098, non-MTP baseline
+# llama.cpp, базовый профиль без MTP
 LLAMA_GGUF=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf \
 LLAMA_MODEL_ID=qwen36-llama LLAMA_CTX=32768 LLAMA_SPEC_TYPE=none \
   make run-llama-api
@@ -88,26 +110,29 @@ LLAMA_GGUF=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf \
 LLAMA_MODEL_ID=qwen36-llama LLAMA_CTX=32768 LLAMA_SPEC_TYPE=draft-mtp \
   make run-llama-api
 
-# Strata 0.2.9, подтверждённый batch MTP
+# Strata, профиль batch MTP
 STRATA_FAMILY=qwen36 STRATA_MODEL=ud-q4_k_xl \
 STRATA_MODEL_PATH=/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf \
 STRATA_CONTEXT=32k STRATA_VISION=off STRATA_PARALLEL=2 \
 STRATA_MTP=on STRATA_DRAFTING=mtp STRATA_BATCH_MTP=1 \
 PRESET=qwen36-work make run-strata-api
 
-# Colibri: non-MTP; embedded MTP этого GGUF pinned loader не поддерживает
+# Colibri: базовый профиль без MTP
 COLIBRI_GGUF=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf \
 COLIBRI_CTX=32768 Q36_MTP=0 make run-colibri-api
 ```
 
+Для этого GGUF оставьте `Q36_MTP=0` в Colibri HIP: v2.2.0 распознаёт встроенный NextN head,
+но при `Q36_MTP=1` движок отклоняет формат его экспертов (`invalid MTP expert`).
+
 Полный изолированный прогон одного профиля (correctness + throughput + agent/coder + runtime/logs):
 
 ```bash
-bash scripts/run-qwen36-backend.sh llama-off
-bash scripts/run-qwen36-backend.sh llama-mtp
-bash scripts/run-qwen36-backend.sh strata-off
-bash scripts/run-qwen36-backend.sh strata-mtp
-bash scripts/run-qwen36-backend.sh colibri-off
+LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh llama-off
+LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh llama-mtp
+LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh strata-off
+LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh strata-mtp
+LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh colibri-off
 ```
 
 Скрипт ничего не скачивает: сначала обязателен успешный `make verify-model-qwen36`.

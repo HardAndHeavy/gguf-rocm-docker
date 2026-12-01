@@ -1,10 +1,14 @@
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
+
 # Pinned source shared with the Vulkan build. Keep ROCm's compiler and runtime
 # together: a host-built binary can require a newer glibc than the container.
-ARG ROCM_IMAGE=llama-rocm:3.0.2
-FROM debian:trixie-slim AS source
-ARG COLIBRI_REF=0a5504a1dc64f86fcd0fe7db298b0448c730e7e6
+ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ARG COLIBRI_REF=e479104ae01bdc40ce81e675299b1d230891b321
+ARG ROCM_IMAGE=hardandheavy/llama-rocm:3.1.0@sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0
+FROM ${DEBIAN_IMAGE} AS source
+ARG COLIBRI_REF
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates git build-essential libvulkan-dev glslc \
+    ca-certificates git \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN git init . && git remote add origin https://github.com/JustVugg/colibri.git \
@@ -15,9 +19,10 @@ RUN git init . && git remote add origin https://github.com/JustVugg/colibri.git 
 # Override ROCM_IMAGE to reproduce with another validated llama-rocm release.
 FROM ${ROCM_IMAGE}
 ARG HIP_ARCH=gfx1201
-ARG COLIBRI_REF=0a5504a1dc64f86fcd0fe7db298b0448c730e7e6
+ARG COLIBRI_REF
 LABEL org.opencontainers.image.title="gguf-rocm-colibri" \
-      org.opencontainers.image.source="https://github.com/JustVugg/colibri" \
+      org.opencontainers.image.version="3.1.0" \
+      org.opencontainers.image.source="https://github.com/HardAndHeavy/gguf-rocm-docker" \
       ru.hardandheavy.colibri.revision="${COLIBRI_REF}"
 COPY --from=source /src/c/ /app/c/
 WORKDIR /app/c

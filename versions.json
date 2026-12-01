@@ -1,0 +1,15 @@
+{
+  "version": "3.1.0",
+  "images": {
+    "colibri_rocm": "hardandheavy/llama-rocm:3.1.0@sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0",
+    "llama_server": "ghcr.io/ggml-org/llama.cpp:server-rocm-b12888@sha256:065824e1f5f3f8f259d00f58fcac84c4361cdee1453a6a89d198464e8b2fcc97",
+    "strata": "ghcr.io/niko1221/strata:0.2.22-rocm-gfx120x@sha256:091093e311d7fceb39fe93df3a7db3741b2d2cc6999d71a685441280437be18b",
+    "open_webui": "ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22",
+    "debian": "debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
+    "dockerfile": "docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183"
+  },
+  "colibri": {
+    "version": "v2.2.0",
+    "revision": "e479104ae01bdc40ce81e675299b1d230891b321"
+  }
+}

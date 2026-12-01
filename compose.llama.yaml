@@ -1,6 +1,6 @@
 services:
   llama-cpp:
-    image: ghcr.io/ggml-org/llama.cpp:server-rocm-b12098
+    image: ${LLAMA_SERVER_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-rocm-b12888@sha256:065824e1f5f3f8f259d00f58fcac84c4361cdee1453a6a89d198464e8b2fcc97}
     init: true
     devices:
       - /dev/kfd:/dev/kfd
@@ -32,7 +32,7 @@ services:
       - ${MODELS_DIR:-./data/models}:/models:ro
 
   open-webui:
-    image: ghcr.io/open-webui/open-webui:v0.13.0
+    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22}
     depends_on:
       - llama-cpp
     ports:

@@ -1,0 +1,17 @@
+# Changelog
+
+Версия проекта не совпадает с версиями ROCm и отдельных backend.
+
+## 3.1.0
+
+- Colibri v2.2.0 для HIP и Vulkan. HIP-сборка наследует опубликованный
+  `hardandheavy/llama-rocm:3.1.0` с ROCm 10.2.0; локально собирать базовый образ больше не нужно.
+  Локальные Colibri-образы теперь имеют версионные теги, чтобы не запустить старую сборку по ошибке.
+- Обновлены llama.cpp ROCm до b12888, Strata RDNA4 до 0.2.22 (Qwen engine 0.1.69),
+  Open WebUI до v0.13.5, базовый Debian trixie-slim и Dockerfile frontend до 1.29.0.
+  Выбраны опубликованные ROCm-образы: для llama.cpp b12893 и Strata 0.2.23
+  эквивалентные теги на момент обновления отсутствовали.
+- Обновлён entrypoint Strata с сохранением `STRATA_MTP` → `--mtp` и `STRATA_DRAFTING` → `--drafting`.
+- Версии образов и ревизия Colibri закреплены в `versions.json`. `make versions`
+  синхронизирует конфигурации, `make check` проверяет их, включая Vulkan override.
+- GGUF и их checksums не изменились; опубликованные результаты бенчмарков относятся к предыдущему стеку.

@@ -1,6 +1,6 @@
 services:
   strata:
-    image: ghcr.io/niko1221/strata:0.2.9-rocm-gfx120x
+    image: ${STRATA_IMAGE:-ghcr.io/niko1221/strata:0.2.22-rocm-gfx120x@sha256:091093e311d7fceb39fe93df3a7db3741b2d2cc6999d71a685441280437be18b}
     devices:
       - /dev/kfd:/dev/kfd
       - /dev/dri:/dev/dri
@@ -32,13 +32,13 @@ services:
       PRESET: ${PRESET:-docker}
       API_KEY: ${STRATA_API_KEY}
     volumes:
-      - ./data/models:/models:ro
+      - ${MODELS_DIR:-./data/models}:/models:ro
       - ./data/strata:/data
-      # Strata 0.2.9 entrypoint plus explicit MTP/DRAFTING env forwarding.
+      # Release-matched upstream entrypoint plus explicit MTP env forwarding.
       - ./docker/strata-entrypoint.sh:/opt/strata/entrypoint.sh:ro
 
   open-webui:
-    image: ghcr.io/open-webui/open-webui:v0.13.0
+    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22}
     depends_on:
       strata:
         condition: service_healthy

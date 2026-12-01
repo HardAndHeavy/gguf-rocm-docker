@@ -53,8 +53,8 @@ EOF
         ;;
     strata-off|strata-mtp)
         # `strata launch --mtp off` is different from advanced `--set mtp=...`.
-        # Engine 0.1.55 loads Qwen3.6's head with --mtp 2 but, in serve mode,
-        # drafts only with batch > 1 and STRATA_BATCH_MTP=1 (upstream #3009).
+        # Keep parallel=2 and STRATA_BATCH_MTP=1 for the comparable Qwen3.6
+        # batch-MTP profile (original engine behavior: upstream #3009).
         # Use the supported parallel setting to create --batch 2. An advanced
         # batch=2 setting conflicts with every launch/profile parallel override.
         # --spec is deliberately absent: the qwen35 engine ignores that flag.
@@ -145,7 +145,7 @@ PY
 docker logs --timestamps "$container" >"data/benchmarks/$label-container.log" 2>&1
 if [[ "$profile" == colibri-mtp ]] && \
    grep -q 'Q36_MTP=1: the head stays off' "data/benchmarks/$label-container.log"; then
-    printf 'Unsupported: this GGUF exposes blk.40.nextn.*, not the mtp.* head Colibri loads\n' \
+    printf 'Colibri left the Qwen3.6 MTP head off; see the container log for the reason\n' \
         | tee "data/benchmarks/$label-unsupported.txt" >&2
     exit 4
 fi

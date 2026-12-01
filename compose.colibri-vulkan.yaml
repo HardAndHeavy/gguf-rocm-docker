@@ -4,7 +4,7 @@ services:
   colibri:
     build:
       dockerfile: docker/colibri-vulkan.Dockerfile
-    image: gguf-rocm-colibri:vulkan
+    image: ${COLIBRI_VULKAN_IMAGE:-gguf-rocm-colibri:3.1.0-vulkan}
     environment:
       COLI_CUDA: "0"
       COLI_VULKAN: "1"

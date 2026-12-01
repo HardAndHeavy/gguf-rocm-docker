@@ -4,10 +4,10 @@ services:
       context: .
       dockerfile: docker/colibri.Dockerfile
       args:
-        ROCM_IMAGE: ${COLIBRI_ROCM_IMAGE:-llama-rocm:3.0.2}
+        ROCM_IMAGE: ${COLIBRI_ROCM_IMAGE:-hardandheavy/llama-rocm:3.1.0@sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0}
         HIP_ARCH: ${COLIBRI_HIP_ARCH:-gfx1201}
-        COLIBRI_REF: ${COLIBRI_REF:-0a5504a1dc64f86fcd0fe7db298b0448c730e7e6}
-    image: ${COLIBRI_IMAGE:-gguf-rocm-colibri:local}
+        COLIBRI_REF: ${COLIBRI_REF:-e479104ae01bdc40ce81e675299b1d230891b321}
+    image: ${COLIBRI_IMAGE:-gguf-rocm-colibri:3.1.0}
     init: true
     devices:
       - /dev/kfd:/dev/kfd
@@ -64,7 +64,7 @@ services:
       - ${COLIBRI_STATE_DIR:-./data/colibri}:/state
 
   open-webui:
-    image: ghcr.io/open-webui/open-webui:v0.13.0
+    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22}
     depends_on:
       colibri:
         condition: service_healthy

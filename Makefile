@@ -82,14 +82,19 @@ bench-webui-full:
 		--url http://127.0.0.1:3300/api --env-file data/open-webui-bench-auth.env \
 		--api-key-env OPENWEBUI_API_KEY $(BENCH_ARGS)
 
+versions:
+	python3 tools/versions.py sync
+
 check:
-	bash -n scripts/prepare-gpu.sh scripts/start-colibri.sh \
-		scripts/run-qwen36-backend.sh scripts/run-functional-control.sh docker/strata-entrypoint.sh
+	python3 tools/versions.py check
+	set -e; for script in scripts/*.sh; do bash -n "$$script"; done
+	sh -n docker/strata-entrypoint.sh
 	python3 -m py_compile scripts/benchmark.py scripts/benchmark_report.py scripts/check-colibri.py \
 		scripts/agent_benchmark.py scripts/openwebui-bench.py scripts/openwebui-bench-auth.py \
 		scripts/capture-runtime.py
 	python3 -m unittest discover -s tests -v
 	$(CHECK_ENV) $(COMPOSE) -f compose.colibri.yaml config --quiet
+	$(CHECK_ENV) $(COMPOSE) -f compose.colibri.yaml -f compose.colibri-vulkan.yaml config --quiet
 	$(CHECK_ENV) $(COMPOSE) -f compose.strata.yaml config --quiet
 	$(CHECK_ENV) $(COMPOSE) -f compose.llama.yaml config --quiet
 	$(BENCH_CHECK_ENV) docker compose -p gguf-rocm-bench-ui -f compose.bench-webui.yaml config --quiet
@@ -98,5 +103,5 @@ check:
 
 .PHONY: FORCE prepare-strata prepare-colibri prepare-llama build-colibri smoke-colibri \
 	bench-colibri bench-strata bench-llama bench-agent check run-llama-api run-strata-api run-colibri-api \
-	run-bench-webui auth-bench-webui stop-bench-webui bench-webui-openai bench-webui-full
+	run-bench-webui auth-bench-webui stop-bench-webui bench-webui-openai bench-webui-full versions
 FORCE:

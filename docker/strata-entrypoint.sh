@@ -1,4 +1,5 @@
 #!/bin/sh
+# Upstream: Niko1221/Strata v0.2.22, tools/docker/entrypoint.sh; local patch: MTP env forwarding.
 # Entry point of the Strata container: `strata launch --no-tui` with the settings the TUI asks for, read from environment
 # variables, then stay up and stop cleanly on SIGTERM (`docker stop`).
 #
@@ -7,14 +8,17 @@
 #   docker run ... strata sh           a shell
 #
 # Settings (all optional; names match the screens of `strata launch`):
-#   MODEL         model size, e.g. IQ3_XXS, Q2_0 (empty: Strata picks one for this card and says so)
-#   FAMILY        model family when a size is offered by several (qwen, swift, coder, ...)
-#   MODEL_PATH    GGUF files you already have, a folder or one .gguf, inside the container (mount it read-only)
+#   MODEL         model size, e.g. IQ3_XXS, Q2_0, SQ-10, SQ-64 (empty: Strata picks one for this card and says so)
+#   FAMILY        model family when a size is offered by several (qwen, qwen36, hy4-flash, inkling-2-mini, swift, coder, ...)
+#   MODEL_PATH    model files you already have: a folder or one .gguf, .strata, or .safetensors file inside the container (mount it read-only)
 #   ALLOW_DOWNLOAD  1: go on and download the model although model files of the older layout (/data/models) were left unread (default: stop)
 #   CONTEXT       32k, 64k, 128k, 256k or a number of tokens
 #   PARALLEL      requests answered at the same time, 1 to 8 (empty: fit to the card)
 #   VISION        off | on | gpu | cpu  (pictures; the picture reader file is downloaded with the model)
 #   KV            int8 | q4_0 | k8v4 | fp16  (conversation memory format)
+#   MTP           on | off  (local addition: forward the launcher's legacy --mtp switch)
+#   DRAFTING      auto | mtp | dflash2 | off  (which drafter guesses ahead)
+#   DRAFT_VOCAB   cjk | en | cyrillic | fr | latin  (which tokens the drafter may guess; every one but cjk keeps English and code)
 #   GPU / GPUS    card numbers, e.g. 0 or 0,1 (empty or "all": the engine's choice)
 #   GPU_ROLES     a role for each card, e.g. 1=main,0=helper (main, helper or off; cards you do not name are off; not together with GPU / GPUS)
 #   TUNE          quick | thorough | skip   (done once; RETUNE=1 tunes again)
@@ -23,17 +27,24 @@
 #                 not serve beyond loopback without a key, so one is always on: yours, or one made on the first start and kept in /data.
 #   PRESET        preset name in /data (default "docker"). Settings above are saved into it; with no settings given a saved preset is reused.
 #   STRATA_SET    advanced engine settings, space separated KEY=VALUE (like `strata launch --set`)
-#   MTP           on | off: explicitly include or remove the model's draft layer
-#   DRAFTING      auto | mtp | dflash2 | off: select the drafter, when supported
-#
-# Local addition for gguf-rocm-docker (the remainder is Strata 0.2.9's file):
-# expose the two existing `strata launch` switches through Compose. In particular,
-# STRATA_SET=mtp=off is an advanced engine argument, NOT the launch --mtp off switch.
 set -u
 
 APP=/opt/strata
 STRATA="$APP/terminal/bin/strata"
-PYBIN="$APP/terminal/python/bin/python3"; [ -x "$PYBIN" ] || PYBIN=$(command -v python3 || echo python3)
+
+# Is this a Python this container can start? `test -x` alone is not a reliable yes/no: a container
+# runtime's seccomp profile can deny access(X_OK) and make it answer false for a file the shell can
+# still execute. Measured in this image on Docker 19.03.15's default profile: `[ -x .../python3 ]` is
+# false, `[ -e .../python3 ]` is true, and the same path runs `python3 -V` normally. The launcher in
+# bin/strata carries the same helper for the same reason (issue #4309).
+python_usable() {
+  [ -f "$1" ] || return 1        # a directory can be executable too, and it is never a Python
+  [ -x "$1" ] && return 0        # the usual case, and the one a seccomp profile can answer wrongly
+  "$1" -c 'pass' 2>/dev/null     # access(X_OK) denied but the file is there: let the interpreter answer
+}
+
+PYBIN="$APP/terminal/python/bin/python3"
+python_usable "$PYBIN" || PYBIN=$(command -v python3 || echo python3)
 STATE_DIR="${XDG_STATE_HOME:-/data/state}/strata"
 KEY_FILE="${STRATA_KEY_FILE:-/data/state/api-key}"
 PHASE_FILE=/run/strata-phase
@@ -42,7 +53,7 @@ PORT="${PORT:-8080}"
 
 say()  { printf '%s\n' "$*"; }
 warn() { printf '[!] %s\n' "$*" >&2; }
-die()  { printf '[X] %s\n' "$*" >&2; exit "${2:-1}"; }
+die()  { printf '[X] %s\n' "$1" >&2; exit "${2:-1}"; }
 phase() { printf '%s\n' "$1" > "$PHASE_FILE" 2>/dev/null || true; }
 
 # Model files of the older layout that this image did not move (a folder you mounted at /data/models, or a move that failed) are not read here, and
@@ -50,7 +61,7 @@ phase() { printf '%s\n' "$1" > "$PHASE_FILE" 2>/dev/null || true; }
 # $1: MODEL_PATH (when it is set the files are named and nothing is lost), $2: the older models folder.
 legacy_models_guard() {
   [ -n "$1" ] && return 0
-  stuck=$(find "$2" -maxdepth 3 -name '*.gguf' 2>/dev/null | head -1)
+  stuck=$(find "$2" -maxdepth 3 \( -name '*.gguf' -o -name '*.strata' -o -name '*.safetensors' \) 2>/dev/null | head -1)
   [ -n "$stuck" ] || return 0
   msg="There are model files in ${stuck%/*} (the older image's place). This image keeps its models in /data/Strata-data/models and does not read them there, so it would download the model again (tens of GB). To use them: mount that folder read-only and set MODEL_PATH to the folder that holds the shards (docs/DOCKER.md, \"Files you already have\"), or put them in /data/Strata-data/models/<model folder>/. To download anyway: set ALLOW_DOWNLOAD=1. Nothing was downloaded."
   if [ "${ALLOW_DOWNLOAD:-0}" = "1" ]; then warn "$msg Going on, because ALLOW_DOWNLOAD=1."; else die "$msg" 2; fi
@@ -62,10 +73,6 @@ if [ "$#" -gt 0 ] && [ "$1" != "run" ] && [ "$1" != "serve" ]; then
 fi
 
 mkdir -p /data/state /data/home /data/install /data/Strata-data /run 2>/dev/null || die "/data is not writable. Mount a volume there: -v strata-data:/data"
-# llama.cpp at the pinned commit is part of the image: link it into the install folder, so the first start fetches nothing from GitHub
-if [ -d /opt/strata/seed/third_party/llama.cpp ] && [ ! -e /data/install/third_party/llama.cpp ]; then
-  mkdir -p /data/install/third_party && ln -s /opt/strata/seed/third_party/llama.cpp /data/install/third_party/llama.cpp
-fi
 if ! grep -q " /data " /proc/self/mountinfo 2>/dev/null; then
   warn "/data is not a volume, so the model and your settings are lost when this container is removed. Add: -v strata-data:/data"
 fi
@@ -148,6 +155,7 @@ if ! printf '%s' "$engine_json" | grep -q '"usable": *true'; then
   cat >&2 <<'MSG'
     Check, in this order:
       NVIDIA  docker run --gpus all ... (needs nvidia-container-toolkit on the host; driver 580+ for the cuda13 image, 575+ for cuda12)
+              podman run --device nvidia.com/gpu=all ... (or the device files by hand when Podman cannot read the toolkit's file: docs/DOCKER.md, Podman)
       AMD     docker run --device /dev/kfd --device /dev/dri --group-add video --group-add render ...
       Intel   docker run --device /dev/dri ... (add --group-add for the host's render group)
     Then pick the image for your card: docs/DOCKER.md.
@@ -160,7 +168,10 @@ fi
 backend=$(printf '%s' "$engine_json" | sed -n 's/.*"backend": *"\([a-z0-9]*\)".*/\1/p' | head -1)
 dev="${STRATA_DEV_DIR:-/dev}"
 case "$backend" in
-  cuda) ls "$dev"/nvidia[0-9]* >/dev/null 2>&1 || [ -e "$dev/dxg" ] || { echo "[X] This computer has an NVIDIA card, but the container cannot use it, so nothing would run (and the model would be prepared for nothing). Start the container with: --gpus all (needs the NVIDIA Container Toolkit on the host; docs/DOCKER.md, Troubleshooting)." >&2; exit 3; } ;;
+  cuda) ls "$dev"/nvidia[0-9]* >/dev/null 2>&1 || [ -e "$dev/dxg" ] || {
+          echo "[X] This computer has an NVIDIA card, but the container cannot use it, so nothing would run (and the model would be prepared for nothing). Start the container with: --gpus all (Docker; needs the NVIDIA Container Toolkit on the host) or --device nvidia.com/gpu=all (Podman; needs a CDI file made with: sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml)." >&2
+          echo "    If Podman says it cannot find that device (an older Podman cannot read a newer toolkit's file), pass the card by hand: --device /dev/nvidia0 --device /dev/nvidiactl --device /dev/nvidia-uvm --device /dev/nvidia-uvm-tools, and the driver's libraries (libcuda, libnvidia-ml, libnvidia-ptxjitcompiler, libnvidia-nvvm) with -v ...:ro. Details: docs/DOCKER.md, Troubleshooting, Podman." >&2
+          exit 3; } ;;
   hip)  [ -e "$dev/kfd" ] || { echo "[X] This is an AMD card, but /dev/kfd is not in the container. Add: --device /dev/kfd --device /dev/dri --group-add video --group-add <render group number> (docs/DOCKER.md)" >&2; exit 3; } ;;
   sycl) ls "$dev"/dri/renderD* >/dev/null 2>&1 || { echo "[X] This is an Intel card, but /dev/dri is not in the container. Add: --device /dev/dri --group-add <render group number> (docs/DOCKER.md)" >&2; exit 3; } ;;
 esac
@@ -180,16 +191,24 @@ preset_exists=""
 if "$STRATA" launch --list-presets --output json 2>/dev/null | grep -q "\"name\": *\"$PRESET\""; then preset_exists=1; fi
 
 model_path="${MODEL_PATH:-${GGUF_DIR:-}}"
+has_model_file() {
+  for candidate in "$@"; do
+    [ -f "$candidate" ] && return 0
+  done
+  return 1
+}
 if [ -n "$model_path" ]; then
   # a folder that is not mounted (or a typo) must not end as "missing /xxx.gguf" after a minute of setup, and must never turn into a download
   if [ ! -e "$model_path" ]; then
     die "MODEL_PATH=$model_path is not in the container, so no model file can be found there. Mount your folder at that place, for example: -v /srv/gguf/IQ3_XXS:$model_path:ro (docs/DOCKER.md, \"Files you already have\"). Nothing was downloaded." 2
-  elif [ -d "$model_path" ] && ! ls "$model_path"/*.gguf >/dev/null 2>&1; then
-    sub=$(find "$model_path" -maxdepth 2 -name '*.gguf' 2>/dev/null | head -1)
+  elif [ -d "$model_path" ] \
+    && ! has_model_file "$model_path"/*.gguf "$model_path"/*.strata "$model_path"/*.safetensors \
+    && ! { [ -f "$model_path/model.safetensors.index.json" ] && has_model_file "$model_path"/tensors/*.safetensors; }; then
+    sub=$(find "$model_path" -maxdepth 2 -xtype f \( -name '*.gguf' -o -name '*.strata' -o -name '*.safetensors' \) 2>/dev/null | head -1)
     if [ -n "$sub" ]; then
-      die "MODEL_PATH=$model_path has no .gguf files directly in it, but there are some in ${sub%/*}. Set MODEL_PATH=${sub%/*} (the folder that holds the shards of one model). Nothing was downloaded." 2
+      die "MODEL_PATH=$model_path has no .gguf, .strata or .safetensors files directly in it, but there are some in ${sub%/*}. Set MODEL_PATH=${sub%/*} (the folder that holds the shards of one model). Nothing was downloaded." 2
     fi
-    die "MODEL_PATH=$model_path holds no .gguf files. Mount the folder with the model's shards (the -0000N-of-0000M.gguf files). Nothing was downloaded." 2
+    die "MODEL_PATH=$model_path holds no .gguf, .strata or .safetensors files. Mount the folder with the model's files (.gguf, .strata or .safetensors). Nothing was downloaded." 2
   fi
 fi
 legacy_models_guard "$model_path" "${STRATA_LEGACY_MODELS:-/data/models}"
@@ -228,9 +247,10 @@ if [ -n "$roles" ]; then
   case "$gpus" in ""|all|ALL) ;; *) die "Set GPU_ROLES or GPU / GPUS, not both." 2 ;; esac
   set -- "$@" --gpu-roles "$roles"; have=1
 fi
-[ -n "${MTP:-}" ]          && { set -- "$@" --mtp "$MTP"; have=1; }
-[ -n "${DRAFTING:-}" ]     && { set -- "$@" --drafting "$DRAFTING"; have=1; }
 [ -n "${STRATA_SET:-}" ] && { for kv in $STRATA_SET; do set -- "$@" --set "$kv"; done; have=1; }
+[ -n "${MTP:-}" ] && { set -- "$@" --mtp "$MTP"; have=1; }
+[ -n "${DRAFTING:-}" ] && { set -- "$@" --drafting "$DRAFTING"; have=1; }
+[ -n "${DRAFT_VOCAB:-}" ] && { set -- "$@" --draft-vocab "$DRAFT_VOCAB"; have=1; }
 [ -n "$key" ] && { set -- "$@" --api-key-env STRATA_LAUNCH_KEY; }
 
 # tune once: ask only when this preset has not been tuned yet (a restart must not tune again for 20 minutes)
@@ -242,6 +262,7 @@ if [ -n "$tune_mode" ] && [ "$tune_mode" != "skip" ]; then
     say "This preset is already tuned; keeping the tuned settings (set RETUNE=1 to tune again)."
   else
     set -- "$@" --tune "$tune_mode"; have=1
+    [ "${RETUNE:-0}" = "1" ] && set -- "$@" --retune     # without it the launcher sees a tuned preset and measures nothing (#4779)
     say "Tuning is on (TUNE=$tune_mode): the first start takes longer (up to about $([ "$tune_mode" = quick ] && echo 20 || echo 120) minutes), once."
   fi
 fi
@@ -279,7 +300,7 @@ trap on_term TERM INT
 RESET_INT='import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])'
 
 phase preparing
-if [ -n "${MODEL:-}" ]; then what="$MODEL${model_path:+ from $model_path}"
+if [ -n "${MODEL:-}" ]; then what="${FAMILY:+$FAMILY/}$MODEL${model_path:+ from $model_path}"
 elif [ -n "$model_path" ]; then what="the model files in $model_path"
 else what="the recommended model"; fi
 say "Starting Strata: $what (preset '$PRESET')."

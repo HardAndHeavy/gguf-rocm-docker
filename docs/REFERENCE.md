@@ -12,15 +12,17 @@
 
 ## Почему база `llama-rocm`, а не чистый `transformers-rocm`
 
-Образ наследуется от `llama-rocm:3.0.2`, который уже собран поверх
-`transformers-rocm:3.0.1`. В нём есть проверенный ROCm/HIP compiler/runtime, rocWMMA,
+Образ наследуется от опубликованного `hardandheavy/llama-rocm:3.1.0` (база
+`hardandheavy/transformers-rocm:3.1.0`). В нём есть ROCm/HIP 10.2.0, rocWMMA,
 поддержка `gfx1201` и исправления совместимости ROCm-библиотек. Colibri добавляет только
 свои pinned C/CUDA-HIP/Vulkan engines. Не нужно поддерживать второй ROCm toolchain или
 собирать его из ComfyUI-проекта.
 
-Colibri source закреплён на commit
-[`0a5504a1`](https://github.com/JustVugg/colibri/commit/0a5504a1dc64f86fcd0fe7db298b0448c730e7e6).
-`COLIBRI_REF`, `COLIBRI_ROCM_IMAGE` и `COLIBRI_HIP_ARCH` можно переопределить до сборки.
+Текущие версии и ревизии перечислены в [README](../README.md#версии-по-умолчанию) и
+`versions.json`. `COLIBRI_REF`, `COLIBRI_ROCM_IMAGE` и `COLIBRI_HIP_ARCH` можно переопределить
+до сборки. Для сравнения версий доступны также `LLAMA_SERVER_IMAGE`, `STRATA_IMAGE`
+и `OPENWEBUI_IMAGE`. При откате Strata используйте entrypoint от соответствующей версии,
+а для Open WebUI — совместимую копию каталога данных.
 
 ## Требования
 
@@ -87,7 +89,7 @@ LLAMA_GGUF=flint-UD-Q4_K_XL.gguf LLAMA_MODEL_ID=flint-llama \
 LLAMA_CTX=8192 LLAMA_SPEC_TYPE=none make run-llama-api
 ```
 
-Strata 0.2.9 не поддерживает `general.architecture=flint`.
+Для Flint используйте Colibri или llama.cpp; профили Strata в этом проекте предназначены для Qwen.
 
 ## GLM-5.3-Flash UD-IQ2_XXS
 
@@ -211,9 +213,9 @@ COLIBRI_MTP=mtp-Qwen3.8-Flash-Next-Q2_0.gguf
 Q38_MTP=1
 ```
 
-MTP совместим и даёт высокий acceptance, но на закреплённом main ROCm chain draft head исполняется
-на CPU. Замер показал замедление с 55,8 до 49,8 ток/с и рост TTFT. Поэтому `Q38_MTP=0` оставлен
-по умолчанию. `COLIBRI_MTP=off` запрещает даже auto-discovery файла.
+На предыдущем стеке ROCm draft head исполнялся на CPU: при высоком acceptance замер показал
+замедление с 55,8 до 49,8 ток/с и рост TTFT. До повторного замера `Q38_MTP=0` оставлен
+по умолчанию. `COLIBRI_MTP=off` отключает auto-discovery отдельного файла MTP.
 
 ### Прочие необязательные параметры
 
