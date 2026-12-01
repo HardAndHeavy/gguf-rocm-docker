@@ -100,6 +100,19 @@ API: `http://127.0.0.1:8080/v1`. Если в существующем `.env` у�
 поставьте `LLAMA_CTX=262144`. Для меньшего расхода VRAM можно запустить
 `LLAMA_CTX=131072 make run-llama-api`. Замеры: [длинный контекст](docs/CONTEXT.md).
 
+## Qwen3.6: длинный контекст на Strata и Colibri
+
+С тем же GGUF доступны отдельные профили. Запускайте только один backend за раз.
+
+```bash
+make run-strata-long   # 128K, один слот, без MTP
+make run-colibri-long  # Qwen3.6, 32K, HIP, без MTP
+```
+
+`make run-qwen36` по-прежнему запускает Strata на 32K с двумя слотами и batch MTP.
+`make run-colibri-long` выбирает Qwen3.6 только для этого запуска, не меняя обычную
+модель Colibri в `.env`. Почему размеры различаются: [замеры контекста](docs/CONTEXT.md).
+
 ## Qwen3.6-35B-A3B: один GGUF для трёх backend
 
 Для сопоставимой матрицы используется MTP-aware UD-Q4_K_XL из отдельного репозитория Unsloth.

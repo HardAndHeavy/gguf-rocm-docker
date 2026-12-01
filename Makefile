@@ -8,6 +8,7 @@ BENCH_ARGS ?=
 BENCH_BACKEND_URL ?= http://colibri:8080/v1
 BENCH_BACKEND_KEY_ENV ?= COLI_API_KEY
 BENCH_LABEL ?= model-backend
+COLIBRI_LONG_CTX ?= 32768
 CHECK_ENV := COLI_API_KEY=check STRATA_API_KEY=check VIDEO_GID=44 RENDER_GID=45
 BENCH_CHECK_ENV := BENCH_BACKEND_URL=http://colibri:8080/v1 BENCH_BACKEND_API_KEY=check BENCH_WEBUI_SECRET=check
 
@@ -36,6 +37,21 @@ run-qwen36:
 		STRATA_CONTEXT=32k STRATA_VISION=off STRATA_PARALLEL=2 \
 		STRATA_MTP=on STRATA_DRAFTING=mtp STRATA_BATCH_MTP=1 \
 		PRESET=qwen36-work make run-strata-api
+
+# Long-document profile; keep the two-slot MTP profile above unchanged.
+run-strata-long:
+	STRATA_FAMILY=qwen36 STRATA_MODEL=ud-q4_k_xl \
+		STRATA_MODEL_PATH=/models/$(QWEN36_FILE) \
+		STRATA_CONTEXT=128k STRATA_VISION=off STRATA_PARALLEL=1 \
+		STRATA_KV= STRATA_TUNE=skip STRATA_SET= \
+		STRATA_MTP=off STRATA_DRAFTING=off STRATA_BATCH_MTP=0 \
+		PRESET=qwen36-context-128k $(MAKE) run-strata-api
+
+# Select Qwen3.6 without overwriting the user's normal Colibri model in .env.
+run-colibri-long:
+	COLIBRI_GGUF=$(QWEN36_FILE) COLIBRI_CTX=$(COLIBRI_LONG_CTX) COLIBRI_RAM=48 \
+		COLIBRI_MTP=off COLIBRI_KV_SLOTS=1 Q36_MTP=0 COLI_LOOKUP=0 \
+		COLI_CUDA_CHAIN_POOL=1 COLI_CUDA_CHAIN_LAYERWISE=1 $(MAKE) run-colibri-api
 
 run-strata: prepare-strata
 run-colibri: prepare-colibri
@@ -103,5 +119,6 @@ check:
 
 .PHONY: FORCE prepare-strata prepare-colibri prepare-llama build-colibri smoke-colibri \
 	bench-colibri bench-strata bench-llama bench-agent check run-llama-api run-strata-api run-colibri-api \
-	run-bench-webui auth-bench-webui stop-bench-webui bench-webui-openai bench-webui-full versions
+	run-bench-webui auth-bench-webui stop-bench-webui bench-webui-openai bench-webui-full versions \
+	run-strata-long run-colibri-long
 FORCE:
