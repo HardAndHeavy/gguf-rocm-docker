@@ -91,7 +91,7 @@ check:
 	sh -n docker/strata-entrypoint.sh
 	python3 -m py_compile scripts/benchmark.py scripts/benchmark_report.py scripts/check-colibri.py \
 		scripts/agent_benchmark.py scripts/openwebui-bench.py scripts/openwebui-bench-auth.py \
-		scripts/capture-runtime.py
+		scripts/capture-runtime.py scripts/check-context.py
 	python3 -m unittest discover -s tests -v
 	$(CHECK_ENV) $(COMPOSE) -f compose.colibri.yaml config --quiet
 	$(CHECK_ENV) $(COMPOSE) -f compose.colibri.yaml -f compose.colibri-vulkan.yaml config --quiet

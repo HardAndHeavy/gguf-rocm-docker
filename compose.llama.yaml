@@ -14,15 +14,17 @@ services:
         hard: -1
     shm_size: 2gb
     command: >
-      --model /models/${LLAMA_GGUF:-flint-UD-Q4_K_XL.gguf}
-      --alias ${LLAMA_MODEL_ID:-flint-llama}
+      --model /models/${LLAMA_GGUF:-Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf}
+      --alias ${LLAMA_MODEL_ID:-qwen36-llama}
       --port 8080
       --host 0.0.0.0
-      --ctx-size ${LLAMA_CTX:-8192}
+      --ctx-size ${LLAMA_CTX:-262144}
       --n-gpu-layers ${LLAMA_N_GPU_LAYERS:--1}
       --threads ${LLAMA_THREADS:-8}
       --parallel 1
       --flash-attn ${LLAMA_FLASH_ATTN:-on}
+      --cache-type-k ${LLAMA_CACHE_TYPE_K:-f16}
+      --cache-type-v ${LLAMA_CACHE_TYPE_V:-f16}
       --spec-type ${LLAMA_SPEC_TYPE:-none}
       --spec-draft-n-max ${LLAMA_SPEC_DRAFT_N_MAX:-3}
     ports:

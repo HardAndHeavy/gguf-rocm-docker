@@ -20,6 +20,7 @@ services:
       MODEL: ${STRATA_MODEL:-IQ2_XS}
       MODEL_PATH: ${STRATA_MODEL_PATH:-/models}
       CONTEXT: ${STRATA_CONTEXT:-32k}
+      KV: ${STRATA_KV:-}
       PARALLEL: ${STRATA_PARALLEL:-1}
       VISION: ${STRATA_VISION:-off}
       TUNE: ${STRATA_TUNE:-skip}
