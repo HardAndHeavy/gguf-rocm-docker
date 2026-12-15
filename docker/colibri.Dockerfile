@@ -3,7 +3,7 @@
 # Pinned source shared with the Vulkan build. Keep ROCm's compiler and runtime
 # together: a host-built binary can require a newer glibc than the container.
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-ARG COLIBRI_REF=e479104ae01bdc40ce81e675299b1d230891b321
+ARG COLIBRI_REF=3f367b9bd0b426db1856948c0df94219e1b1a0b7
 ARG ROCM_IMAGE=hardandheavy/llama-rocm:3.1.0@sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0
 FROM ${DEBIAN_IMAGE} AS source
 ARG COLIBRI_REF
@@ -14,6 +14,11 @@ WORKDIR /src
 RUN git init . && git remote add origin https://github.com/JustVugg/colibri.git \
     && git fetch --depth 1 origin "${COLIBRI_REF}" && git checkout --detach FETCH_HEAD
 
+# v2.4.0 cu_xb.cu uses pointer queries absent from the upstream HIP aliases.
+# Keep this HIP-only and fail the build if the patch no longer applies.
+COPY docker/colibri-hip-pointer.patch /tmp/
+RUN git apply /tmp/colibri-hip-pointer.patch
+
 # Reuse the sibling llama-rocm-docker build: it contains the complete ROCm
 # compiler/runtime and rocWMMA, so Colibri does not need a second ROCm stack.
 # Override ROCM_IMAGE to reproduce with another validated llama-rocm release.
@@ -21,7 +26,7 @@ FROM ${ROCM_IMAGE}
 ARG HIP_ARCH=gfx1201
 ARG COLIBRI_REF
 LABEL org.opencontainers.image.title="gguf-rocm-colibri" \
-      org.opencontainers.image.version="3.1.0" \
+      org.opencontainers.image.version="3.2.0" \
       org.opencontainers.image.source="https://github.com/HardAndHeavy/gguf-rocm-docker" \
       ru.hardandheavy.colibri.revision="${COLIBRI_REF}"
 COPY --from=source /src/c/ /app/c/

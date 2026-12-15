@@ -2,7 +2,7 @@
 
 # Pinned upstream; the stock slim image builds only the GLM CPU engine.
 ARG DEBIAN_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
-ARG COLIBRI_REF=e479104ae01bdc40ce81e675299b1d230891b321
+ARG COLIBRI_REF=3f367b9bd0b426db1856948c0df94219e1b1a0b7
 FROM ${DEBIAN_IMAGE} AS build
 ARG COLIBRI_REF
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -19,7 +19,7 @@ RUN make -C c -j2 colibri glm53 qwen36 qwen38 kimi_k3 ARCH=x86-64-v3 VK=1 \
 FROM ${DEBIAN_IMAGE}
 ARG COLIBRI_REF
 LABEL org.opencontainers.image.title="gguf-rocm-colibri" \
-      org.opencontainers.image.version="3.1.0" \
+      org.opencontainers.image.version="3.2.0" \
       org.opencontainers.image.source="https://github.com/HardAndHeavy/gguf-rocm-docker" \
       ru.hardandheavy.colibri.revision="${COLIBRI_REF}"
 RUN apt-get update && apt-get install -y --no-install-recommends \

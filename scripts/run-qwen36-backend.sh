@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run one comparable Qwen3.6 profile; never downloads a model or another image.
 set -euo pipefail
+# An absent benchmark image must never trigger a pull or local rebuild.
+export API_UP_FLAGS="--pull never --no-build"
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 profile=${1:?usage: bash scripts/run-qwen36-backend.sh llama-off|llama-mtp|strata-off|strata-mtp|colibri-off|colibri-mtp}
@@ -185,9 +187,9 @@ if not (decode.get("content") or "").strip():
     raise RuntimeError(f"{label}: decode produced no visible content with thinking disabled")
 if label.startswith("qwen36-strata-mtp"):
     text = Path(f"data/strata/state/strata/launch/{label}.engine.log").read_text()
-    offered = sum(int(n) for n in re.findall(r"drafts accepted \d+ of (\d+)", text))
-    if not offered:
-        raise RuntimeError(f"{label}: MTP is inert (0 draft tokens offered)")
+    drafts = re.findall(r"drafts accepted (\d+) of (\d+)", text)
+    if not any(0 < int(accepted) <= int(offered) for accepted, offered in drafts):
+        raise RuntimeError(f"{label}: no accepted MTP drafts in correctness run")
 PY
 if [[ "$profile" == llama-mtp ]]; then
     docker logs --timestamps "$container" >"data/benchmarks/$label-container.log" 2>&1
@@ -200,14 +202,16 @@ python3 scripts/benchmark.py \
     --backend "$label" --case short --case decode --case prefill \
     --runs 3 --warmups 1 --max-tokens 192 --request-json "$request_json" \
     --api-key-env "$key" --output "data/benchmarks/$label.json"
+agent_rc=0
 python3 scripts/agent_benchmark.py \
     --backend "$label-agent" --case agent --case coder \
     --runs 3 --warmups 1 --max-turns 8 --max-tokens 768 --request-json "$request_json" \
-    --api-key-env "$key" --output "data/benchmarks/$label-agent.json" || true
+    --api-key-env "$key" --output "data/benchmarks/$label-agent.json" || agent_rc=$?
 
 python3 scripts/capture-runtime.py "$container" "data/benchmarks/$label-runtime.json"
 docker logs --timestamps "$container" >"data/benchmarks/$label-container.log" 2>&1
 if [[ "$backend" == strata ]]; then
     cp "$engine_log" "data/benchmarks/$label-engine.log"
 fi
-printf 'Finished %s\n' "$profile"
+printf 'Finished %s (functional rc=%s)\n' "$profile" "$agent_rc"
+exit "$agent_rc"

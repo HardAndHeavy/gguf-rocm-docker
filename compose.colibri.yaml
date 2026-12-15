@@ -6,8 +6,8 @@ services:
       args:
         ROCM_IMAGE: ${COLIBRI_ROCM_IMAGE:-hardandheavy/llama-rocm:3.1.0@sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0}
         HIP_ARCH: ${COLIBRI_HIP_ARCH:-gfx1201}
-        COLIBRI_REF: ${COLIBRI_REF:-e479104ae01bdc40ce81e675299b1d230891b321}
-    image: ${COLIBRI_IMAGE:-gguf-rocm-colibri:3.1.0}
+        COLIBRI_REF: ${COLIBRI_REF:-3f367b9bd0b426db1856948c0df94219e1b1a0b7}
+    image: ${COLIBRI_IMAGE:-gguf-rocm-colibri:3.2.0}
     init: true
     devices:
       - /dev/kfd:/dev/kfd
@@ -30,7 +30,7 @@ services:
       retries: 3
       start_period: 10m
     ports:
-      - ${COLIBRI_PORT:-8080}:8080
+      - 127.0.0.1:${COLIBRI_PORT:-8080}:8080
     environment:
       COLIBRI_GGUF: ${COLIBRI_GGUF:-flint-UD-Q4_K_XL.gguf}
       COLIBRI_MTP: ${COLIBRI_MTP:-}
@@ -64,12 +64,12 @@ services:
       - ${COLIBRI_STATE_DIR:-./data/colibri}:/state
 
   open-webui:
-    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22}
+    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.14.0@sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10}
     depends_on:
       colibri:
         condition: service_healthy
     ports:
-      - ${OPENWEBUI_PORT:-80}:8080
+      - 127.0.0.1:${OPENWEBUI_PORT:-80}:8080
     environment:
       - OPENAI_API_BASE_URL=http://colibri:8080/v1
       - OPENAI_API_KEY=${COLI_API_KEY}

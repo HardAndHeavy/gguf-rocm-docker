@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run the functional agent/coder control on an existing local GGUF; never downloads.
 set -euo pipefail
+# An absent benchmark image must never trigger a pull or local rebuild.
+export API_UP_FLAGS="--pull never --no-build"
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 backend=${1:?usage: bash scripts/run-functional-control.sh colibri|llama MODEL.gguf LABEL}

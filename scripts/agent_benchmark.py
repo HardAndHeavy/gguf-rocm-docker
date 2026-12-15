@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible local coding/agent smoke benchmark using only the stdlib.
+"""Reproducible local coding/agent smoke benchmark with Linux Bubblewrap isolation.
 
 This is a small comparative smoke/functional benchmark for OpenAI-compatible
 local servers. It is NOT SWE-bench, does not measure repository-scale software
@@ -7,11 +7,10 @@ engineering, and must not be presented as a substitute for that benchmark.
 
 The agent case exposes only read_file, write_file and run_tests. File tools can
 access one source file in a fresh temporary fixture, and run_tests always uses a
-fixed ``python3 -m unittest`` command; model-supplied commands are never run.
+fixed ``python3 -BS -m unittest`` command; model-supplied commands are never run.
 Generated answer/reasoning text is deliberately omitted from JSON and CSV.
-The temporary fixture prevents repository writes, but it is not a security
-sandbox: generated Python is executed by unittest as the current user, so run
-this benchmark only with models you trust.
+Generated Python runs under bwrap, never directly on the host. This limits
+access, but is not a VM or proof against malicious submissions.
 """
 from __future__ import annotations
 
@@ -282,50 +281,43 @@ class BenchmarkFixture:
             raise ToolError("source file exceeds the 65536-byte limit")
         source.write_bytes(encoded)
 
-    @staticmethod
-    def _timeout_text(value) -> str:
-        if isinstance(value, bytes):
-            return value.decode("utf-8", "replace")
-        return value or ""
-
     def run_tests(self) -> dict:
-        # Deliberately no model-controlled command, cwd, environment or options.
+        # Linux x86_64, merged /usr. No home, repo, sockets, host /proc or network.
+        # The parent can still edit the fixture between tool calls.
         command = [
-            "python3", "-m", "unittest", "discover", "-s", ".",
+            "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--disable-userns",
+            "--die-with-parent", "--new-session", "--cap-drop", "ALL",
+            "--ro-bind", "/usr/lib", "/usr/lib", "--ro-bind", "/usr/lib64", "/usr/lib64",
+            "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+            "--ro-bind", "/usr/bin/python3", "/usr/bin/python3",
+            "--ro-bind", "/usr/bin/prlimit", "/usr/bin/prlimit",
+            "--ro-bind", str(self.root), "/work", "--chdir", "/work", "--remount-ro", "/",
+            "/usr/bin/prlimit", "--as=268435456", "--cpu=10", "--nproc=1",
+            "--fsize=65536", "--core=0", "--",
+            "/usr/bin/python3", "-BS", "-m", "unittest", "discover", "-s", ".",
             "-p", "test_*.py", "-v",
         ]
-        environment = {
-            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
-            "LC_ALL": "C.UTF-8",
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONHASHSEED": "0",
+        # A pipe with capture_output=True can grow without limit before the
+        # timeout. RLIMIT_FSIZE applies to this file, not to pipes.
+        with tempfile.TemporaryFile() as log:
+            try:
+                completed = subprocess.run(
+                    command, cwd="/", env={"LC_ALL": "C.UTF-8", "PYTHONHASHSEED": "0"},
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                    timeout=TEST_TIMEOUT_SECONDS, check=False, shell=False,
+                )
+                code = completed.returncode
+            except subprocess.TimeoutExpired:
+                code = None
+            log.seek(0)
+            output = log.read(65536).decode("utf-8", "replace")[-MAX_TEST_OUTPUT_CHARS:]
+        # An early exit(0) on import is not a successful test run.
+        return {
+            "passed": code == 0 and "Ran 4 tests in " in output and output.rstrip().endswith("OK"),
+            "returncode": code,
+            "timed_out": code is None,
+            "output": output,
         }
-        try:
-            completed = subprocess.run(
-                command,
-                cwd=self.root,
-                env=environment,
-                capture_output=True,
-                text=True,
-                timeout=TEST_TIMEOUT_SECONDS,
-                check=False,
-                shell=False,
-            )
-            output = (completed.stdout or "") + (completed.stderr or "")
-            return {
-                "passed": completed.returncode == 0,
-                "returncode": completed.returncode,
-                "timed_out": False,
-                "output": output[-MAX_TEST_OUTPUT_CHARS:],
-            }
-        except subprocess.TimeoutExpired as error:
-            output = self._timeout_text(error.stdout) + self._timeout_text(error.stderr)
-            return {
-                "passed": False,
-                "returncode": None,
-                "timed_out": True,
-                "output": output[-MAX_TEST_OUTPUT_CHARS:],
-            }
 
 
 def extract_source(response_text: str) -> str:
@@ -432,6 +424,8 @@ def run_agent(
     started = time.monotonic()
     with BenchmarkFixture() as fixture:
         messages = [{"role": "user", "content": prompt}]
+        inspected = wrote_fix = False
+        failure_turn = None
 
         def malformed(message: str):
             result["invalid_tool_calls"] += 1
@@ -472,6 +466,9 @@ def run_agent(
                     if not isinstance(arguments, dict):
                         malformed("tool arguments must decode to an object")
                     result["tool_calls_by_name"][name] += 1
+                    # Calls in a single assistant message cannot see each other's results.
+                    if name == "write_file" and (failure_turn is None or failure_turn == _turn):
+                        raise TrajectoryError("attempted repair before reading the file and seeing failing tests")
                     try:
                         tool_result = execute_tool(fixture, name, arguments)
                     except (ToolError, OSError, UnicodeError) as error:
@@ -483,10 +480,20 @@ def run_agent(
                         "name": name,
                         "content": json.dumps(tool_result, ensure_ascii=False),
                     })
-                    if name == "run_tests" and tool_result.get("passed") is True:
+                    if not tool_result.get("ok"):
+                        continue
+                    if name == "read_file":
+                        inspected = True
+                    elif name == "write_file":
+                        wrote_fix = True
+                    elif tool_result["passed"]:
                         result["tests_passed"] = True
+                        if not wrote_fix:
+                            raise TrajectoryError("tests passed without a repair")
                         result["success"] = True
                         break
+                    elif inspected and tool_result["returncode"] == 1 and "FAILED (" in tool_result["output"]:
+                        failure_turn = _turn
                 if result["success"]:
                     break
             else:
@@ -641,6 +648,15 @@ def main() -> int:
     except (json.JSONDecodeError, ValueError) as error:
         parser.error(f"--request-json must be a JSON object: {error}")
 
+    # Fail before contacting the model if user namespaces or helpers are unavailable.
+    with BenchmarkFixture() as probe:
+        try:
+            check = probe.run_tests()
+        except OSError as error:
+            parser.error(f"Cannot start Bubblewrap sandbox: {error}")
+        if "Ran 4 tests in " not in check["output"]:
+            parser.error(f"Sandbox preflight failed: {check['output']}")
+
     env = parse_env_file(args.env_file)
     api_key = os.environ.get(args.api_key_env) or env.get(args.api_key_env)
     client = OpenAIClient(args.url, api_key, args.timeout)
@@ -669,7 +685,8 @@ def main() -> int:
             "timeout": args.timeout,
             "request": redact_request_fields(extra),
             "unique_run_markers": True,
-            "test_command": "python3 -m unittest discover -s . -p test_*.py -v",
+            "sandbox": "bubblewrap",
+            "test_command": "/usr/bin/python3 -BS -m unittest discover -s . -p test_*.py -v",
         },
         "host": {"platform": platform.platform(), "python": platform.python_version()},
         "cases": [],

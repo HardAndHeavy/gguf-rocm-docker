@@ -61,6 +61,18 @@ def update(data):
                        f'org.opencontainers.image.version="{release}"')
         yield path, text
 
+    path = ROOT / ".env.example"
+    text = path.read_text(encoding="utf-8")
+    for key in ("COLIBRI_IMAGE", "COLIBRI_VULKAN_IMAGE", "COLIBRI_ROCM_IMAGE"):
+        text = replace(text, rf"^# {key}=.*$", f'# {key}={image_vars[key].split("@", 1)[0]}')
+    yield path, text
+
+    # Never rewrite the upstream marker automatically: review the vendored script first.
+    strata = images["strata"].split("@", 1)[0].rsplit(":", 1)[1].split("-rocm-")[0]
+    entrypoint = ROOT / "docker" / "strata-entrypoint.sh"
+    if f"# Upstream: Niko1221/Strata v{strata}," not in entrypoint.read_text(encoding="utf-8"):
+        raise ValueError(f"Review docker/strata-entrypoint.sh against Strata v{strata} first")
+
     path = ROOT / "README.md"
     text = path.read_text(encoding="utf-8")
     rows = [("gguf-rocm-docker", release),

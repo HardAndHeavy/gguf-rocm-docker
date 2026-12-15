@@ -4,6 +4,9 @@ include models.mk
 export MODELS_DIR
 
 COMPOSE := docker compose -p gguf-rocm
+API_UP_FLAGS ?=
+LLAMA_AGENT_CTX ?= 32768
+LLAMA_AGENT_SPEC_TYPE ?= none
 BENCH_ARGS ?=
 BENCH_BACKEND_URL ?= http://colibri:8080/v1
 BENCH_BACKEND_KEY_ENV ?= COLI_API_KEY
@@ -23,20 +26,29 @@ logs-%: FORCE
 
 # API-only targets avoid Open WebUI startup work and isolate inference benchmarks.
 run-llama-api: prepare-llama
-	$(COMPOSE) -f compose.llama.yaml up -d llama-cpp
+	$(COMPOSE) -f compose.llama.yaml up -d $(API_UP_FLAGS) llama-cpp
+
+# Same GGUF and alias as the ordinary llama profile, smaller working context.
+run-llama-agent:
+	LLAMA_CTX=$(LLAMA_AGENT_CTX) LLAMA_SPEC_TYPE=$(LLAMA_AGENT_SPEC_TYPE) $(MAKE) run-llama-api
+
+smoke-llama-agent:
+	python3 scripts/agent_benchmark.py --backend llama-agent --api-key-env LLAMA_API_KEY \
+		--case agent --runs 1 --warmups 0 --timeout 120 \
+		--request-json '{"chat_template_kwargs":{"enable_thinking":false}}' $(BENCH_ARGS)
 
 run-strata-api: prepare-strata
-	$(COMPOSE) -f compose.strata.yaml up -d strata
+	$(COMPOSE) -f compose.strata.yaml up -d $(API_UP_FLAGS) strata
 
 run-colibri-api: prepare-colibri
-	$(COMPOSE) -f compose.colibri.yaml up -d colibri
+	$(COMPOSE) -f compose.colibri.yaml up -d $(API_UP_FLAGS) colibri
 
 run-qwen36:
 	STRATA_FAMILY=qwen36 STRATA_MODEL=ud-q4_k_xl \
 		STRATA_MODEL_PATH=/models/Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf \
 		STRATA_CONTEXT=32k STRATA_VISION=off STRATA_PARALLEL=2 \
 		STRATA_MTP=on STRATA_DRAFTING=mtp STRATA_BATCH_MTP=1 \
-		PRESET=qwen36-work make run-strata-api
+		PRESET=qwen36-work $(MAKE) run-strata-api
 
 # Long-document profile; keep the two-slot MTP profile above unchanged.
 run-strata-long:
@@ -120,5 +132,5 @@ check:
 .PHONY: FORCE prepare-strata prepare-colibri prepare-llama build-colibri smoke-colibri \
 	bench-colibri bench-strata bench-llama bench-agent check run-llama-api run-strata-api run-colibri-api \
 	run-bench-webui auth-bench-webui stop-bench-webui bench-webui-openai bench-webui-full versions \
-	run-strata-long run-colibri-long
+	run-strata-long run-colibri-long run-qwen36 run-llama-agent smoke-llama-agent
 FORCE:

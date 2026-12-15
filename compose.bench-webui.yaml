@@ -1,9 +1,9 @@
 services:
   open-webui-bench:
-    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22}
+    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.14.0@sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10}
     init: true
     ports:
-      - ${BENCH_WEBUI_PORT:-3300}:8080
+      - 127.0.0.1:${BENCH_WEBUI_PORT:-3300}:8080
     environment:
       OPENAI_API_BASE_URL: ${BENCH_BACKEND_URL:?Set BENCH_BACKEND_URL, for example http://colibri:8080/v1}
       OPENAI_API_KEY: ${BENCH_BACKEND_API_KEY:?Set BENCH_BACKEND_API_KEY without putting it in shell history}

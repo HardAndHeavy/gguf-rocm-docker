@@ -112,6 +112,26 @@ class FixtureTests(unittest.TestCase):
             self.assertEqual(fixture.source.read_text(encoding="utf-8"), BUGGY_SOURCE)
             self.assertEqual(fixture.read_file("./" + SOURCE_FILENAME), BUGGY_SOURCE)
 
+    def test_fixture_cannot_read_host_file_or_rewrite_tests(self):
+        with BenchmarkFixture() as fixture:
+            fixture.write_file(SOURCE_FILENAME, f"""from pathlib import Path
+assert not Path({str(fixture.source)!r}).exists()
+try:
+    Path('test_statistics_utils.py').write_text('')
+except OSError:
+    pass
+else:
+    raise AssertionError('writable tests')
+{FIXED_SOURCE}
+""")
+            result = fixture.run_tests()
+            self.assertTrue(result["passed"], result["output"])
+
+    def test_early_exit_is_not_a_pass(self):
+        with BenchmarkFixture() as fixture:
+            fixture.write_file(SOURCE_FILENAME, "raise SystemExit(0)")
+            self.assertFalse(fixture.run_tests()["passed"])
+
     def test_source_size_is_capped(self):
         with BenchmarkFixture() as fixture:
             with self.assertRaises(ToolError):
@@ -165,6 +185,28 @@ class AgentBenchmarkTests(unittest.TestCase):
         self.assertTrue(all(message["tool_call_id"] for message in tool_messages))
         self.assertTrue(all(message["name"] in {"read_file", "write_file", "run_tests"}
                             for message in tool_messages))
+
+    def test_writing_correct_answer_without_observing_failure_is_not_agent_success(self):
+        client = OpenAIClient("http://unused/v1", None, 5)
+        client.request = lambda *_: FakeResponse(completion(tool_calls=[
+            tool_call(1, "write_file", json.dumps({"path": SOURCE_FILENAME, "content": FIXED_SOURCE})),
+            tool_call(2, "run_tests", "{}"),
+        ]))
+        result = run_agent(client, "test-model", arguments(), {}, "marker")
+        self.assertFalse(result["success"])
+        self.assertIn("before reading", result["error"])
+
+    def test_repair_in_same_turn_as_first_failure_cannot_have_seen_the_result(self):
+        client = OpenAIClient("http://unused/v1", None, 5)
+        client.request = lambda *_: FakeResponse(completion(tool_calls=[
+            tool_call(1, "read_file", json.dumps({"path": SOURCE_FILENAME})),
+            tool_call(2, "run_tests", "{}"),
+            tool_call(3, "write_file", json.dumps({"path": SOURCE_FILENAME, "content": FIXED_SOURCE})),
+            tool_call(4, "run_tests", "{}"),
+        ]))
+        result = run_agent(client, "test-model", arguments(), {}, "marker")
+        self.assertFalse(result["success"])
+        self.assertEqual(result["source_sha256"], hashlib.sha256(BUGGY_SOURCE.encode()).hexdigest())
 
     def test_malformed_tool_json_fails_gracefully(self):
         client = OpenAIClient("http://unused/v1", None, 5)
@@ -221,7 +263,10 @@ class AgentBenchmarkTests(unittest.TestCase):
                 run.return_value.stderr = ""
                 fixture.run_tests()
         command = run.call_args.args[0]
-        self.assertEqual(command[:3], ["python3", "-m", "unittest"])
+        self.assertEqual(command[0], "/usr/bin/bwrap")
+        self.assertIn("--unshare-all", command)
+        self.assertIn("--disable-userns", command)
+        self.assertEqual(command[-9:], ["-BS", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py", "-v"])
         self.assertIs(run.call_args.kwargs["shell"], False)
         self.assertNotIn("sh", command)
 

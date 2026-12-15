@@ -1,6 +1,6 @@
 services:
   strata:
-    image: ${STRATA_IMAGE:-ghcr.io/niko1221/strata:0.2.22-rocm-gfx120x@sha256:091093e311d7fceb39fe93df3a7db3741b2d2cc6999d71a685441280437be18b}
+    image: ${STRATA_IMAGE:-ghcr.io/niko1221/strata:0.2.31-rocm-gfx120x@sha256:d6563ea81ebe4129ec7462e0182d8c64ae614b0bcab1c3066eeb34e19a2c44a0}
     devices:
       - /dev/kfd:/dev/kfd
       - /dev/dri:/dev/dri
@@ -14,7 +14,7 @@ services:
     shm_size: 2gb
     stop_grace_period: 2m
     ports:
-      - ${STRATA_PORT:-8080}:8080
+      - 127.0.0.1:${STRATA_PORT:-8080}:8080
     environment:
       FAMILY: ${STRATA_FAMILY:-qwen}
       MODEL: ${STRATA_MODEL:-IQ2_XS}
@@ -39,12 +39,12 @@ services:
       - ./docker/strata-entrypoint.sh:/opt/strata/entrypoint.sh:ro
 
   open-webui:
-    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22}
+    image: ${OPENWEBUI_IMAGE:-ghcr.io/open-webui/open-webui:v0.14.0@sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10}
     depends_on:
       strata:
         condition: service_healthy
     ports:
-      - ${OPENWEBUI_PORT:-80}:8080
+      - 127.0.0.1:${OPENWEBUI_PORT:-80}:8080
     environment:
       - OPENAI_API_BASE_URL=http://strata:8080/v1
       - OPENAI_API_KEY=${STRATA_API_KEY}

@@ -1,0 +1,12 @@
+--- a/c/backend_gpu_compat.h
++++ b/c/backend_gpu_compat.h
+@@ -167,6 +167,9 @@
+ #define cudaHostRegister         hipHostRegister      /* the qwen36 tier's host pool */
+ #define cudaHostRegisterPortable hipHostRegisterPortable
+ #define cudaHostUnregister       hipHostUnregister
++#define cudaPointerAttributes    hipPointerAttribute_t
++#define cudaPointerGetAttributes hipPointerGetAttributes
++#define cudaMemoryTypeHost       hipMemoryTypeHost
+ #define cudaMemcpyDefault        hipMemcpyDefault
+ #define cudaMemcpyHostToHost     hipMemcpyHostToHost
+ #define cudaMemcpyDeviceToDevice hipMemcpyDeviceToDevice

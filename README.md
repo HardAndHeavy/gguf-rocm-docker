@@ -10,12 +10,12 @@
 <!-- versions:begin -->
 | Компонент | Версия |
 |---|---|
-| gguf-rocm-docker | 3.1.0 |
-| Colibri (HIP и Vulkan) | v2.2.0 (`e479104a`) |
+| gguf-rocm-docker | 3.2.0 |
+| Colibri (HIP и Vulkan) | v2.4.0 (`3f367b9b`) |
 | База Colibri HIP | `hardandheavy/llama-rocm:3.1.0` |
-| llama.cpp API | `ghcr.io/ggml-org/llama.cpp:server-rocm-b12888` |
-| Strata (RDNA4) | `ghcr.io/niko1221/strata:0.2.22-rocm-gfx120x` |
-| Open WebUI | `ghcr.io/open-webui/open-webui:v0.13.5` |
+| llama.cpp API | `ghcr.io/ggml-org/llama.cpp:server-rocm-b13258` |
+| Strata (RDNA4) | `ghcr.io/niko1221/strata:0.2.31-rocm-gfx120x` |
+| Open WebUI | `ghcr.io/open-webui/open-webui:v0.14.0` |
 | База Colibri Vulkan | `debian:trixie-slim` |
 | Dockerfile frontend | `docker/dockerfile:1.29.0` |
 <!-- versions:end -->
@@ -24,6 +24,15 @@
 измените `versions.json` и выполните `make versions && make check`. При обновлении Strata
 сверьте `docker/strata-entrypoint.sh` с одноимённым скриптом нового upstream-релиза.
 История изменений — в [CHANGELOG](CHANGELOG.md).
+
+## Первый локальный агент
+
+Для одного клиента с инструментами на R9700 начните с `make run-llama-agent`:
+тот же Qwen3.6, один слот 32K, без MTP и Open WebUI. После готовности `/health` вызовите
+`make smoke-llama-agent`. [Подробно: настройки клиента, RX 9060 XT и проверка без WAN](docs/AGENT.md).
+Все опубликованные порты, включая UI, теперь привязаны к **127.0.0.1**. Для другой машины
+используйте туннель. Для браузера llama.cpp разрешён только тот же origin; нативные API-клиенты
+не требуют CORS. Это не авторизация — не подключайте недоверенные контейнеры к сети backend.
 
 ## Рабочие профили и предыдущие замеры
 
@@ -41,6 +50,8 @@
 ## Подготовка
 
 - Linux x86_64, Docker/BuildKit, `make`, `curl`, Python 3, `openssl`;
+- для `make check` и agent/coder: Linux x86_64 с объединённым `/usr`, системным Python 3,
+  `bubblewrap` (с `--disable-userns`), `prlimit` из `util-linux` и доступными user namespaces;
 - рабочий amdgpu, `/dev/kfd` и `/dev/dri`; ROCm runtime внутри образов;
 - Qwen3.6 GGUF — 21,28 GiB; Flash-Next — около 63,3 GiB и значительный host RAM;
 - CPU этой машины — Ryzen 7 3700X, RAM — 60 GiB + swap;
@@ -150,20 +161,21 @@ COLIBRI_GGUF=Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf \
 COLIBRI_CTX=32768 Q36_MTP=0 make run-colibri-api
 ```
 
-Для этого GGUF оставьте `Q36_MTP=0` в Colibri HIP: v2.2.0 распознаёт встроенный NextN head,
-но при `Q36_MTP=1` движок отклоняет формат его экспертов (`invalid MTP expert`).
+Для этого GGUF оставьте `Q36_MTP=0` в Colibri HIP: v2.2.0 распознавал встроенный NextN head,
+но при `Q36_MTP=1` отклонял формат его экспертов (`invalid MTP expert`). На новом стеке нужен повторный тест.
 
-Полный изолированный прогон одного профиля (correctness + throughput + agent/coder + runtime/logs):
+Полный прогон одного профиля: correctness, throughput, agent/coder и логи. **Останавливает активный стек.**
 
 ```bash
-LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh llama-off
-LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh llama-mtp
-LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh strata-off
-LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh strata-mtp
-LABEL_SUFFIX=-v3.1.0 bash scripts/run-qwen36-backend.sh colibri-off
+LABEL_SUFFIX=-v3.2.0 bash scripts/run-qwen36-backend.sh llama-off
+LABEL_SUFFIX=-v3.2.0 bash scripts/run-qwen36-backend.sh llama-mtp
+LABEL_SUFFIX=-v3.2.0 bash scripts/run-qwen36-backend.sh strata-off
+LABEL_SUFFIX=-v3.2.0 bash scripts/run-qwen36-backend.sh strata-mtp
+LABEL_SUFFIX=-v3.2.0 bash scripts/run-qwen36-backend.sh colibri-off
 ```
 
-Скрипт ничего не скачивает: сначала обязателен успешный `make verify-model-qwen36`.
+До запуска подготовьте образы и выполните `make verify-model-qwen36`. Runner запрещает
+Compose скачивать и собирать образы. Это не блокирует исходящую сеть самих движков.
 Для throughput используются обычные `bench-*` команды. Coding/agent smoke дополнительно проверяет
 фактический tool protocol и unit tests, а не оценивает код только по внешнему виду:
 

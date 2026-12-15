@@ -18,6 +18,11 @@
 свои pinned C/CUDA-HIP/Vulkan engines. Не нужно поддерживать второй ROCm toolchain или
 собирать его из ComfyUI-проекта.
 
+В Colibri v2.4.0 `cu_xb.cu` использует три имени CUDA без соответствий в HIP.
+`docker/colibri-hip-pointer.patch` добавляет тип, функцию запроса и константу host memory
+только в сборку HIP. При смене upstream проверьте, нужен ли ещё патч: `git apply` намеренно
+останавливает сборку при конфликте. `docker build --check` не компилирует код.
+
 Текущие версии и ревизии перечислены в [README](../README.md#версии-по-умолчанию) и
 `versions.json`. `COLIBRI_REF`, `COLIBRI_ROCM_IMAGE` и `COLIBRI_HIP_ARCH` можно переопределить
 до сборки. Для сравнения версий доступны также `LLAMA_SERVER_IMAGE`, `STRATA_IMAGE`
